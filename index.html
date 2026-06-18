@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>GitHub Repository Analysis Agent</title>
+
+  <!-- Marked.js for Markdown → HTML rendering -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/11.1.1/marked.min.js"></script>
+
+  <style>
+    /* ── Design system ──────────────────────────────────────────── */
+    :root {
+      --bg:        #0d1117;   /* GitHub dark background */
+      --surface:   #161b22;   /* Card surface */
+      --border:    #30363d;   /* Subtle borders */
+      --accent:    #58a6ff;   /* GitHub blue */
+      --accent2:   #3fb950;   /* GitHub green */
+      --warn:      #d29922;   /* Warning amber */
+      --text:      #e6edf3;   /* Primary text */
+      --muted:     #8b949e;   /* Secondary text */
+      --radius:    10px;
+      --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+      --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      min-height: 100vh;
+      line-height: 1.6;
+    }
+
+    /* ── Layout ─────────────────────────────────────────────────── */
+    header {
+      border-bottom: 1px solid var(--border);
+      padding: 18px 24px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header .logo {
+      width: 32px; height: 32px;
+      fill: var(--text);
+    }
+    header h1 {
+      font-size: 1.1rem;
+      font-weight: 600;
+      letter-spacing: -.3px;
+    }
+    header span.badge {
+      font-size: .7rem;
+      background: var(--accent);
+      color: #000;
+      padding: 2px 8px;
+      border-radius: 20px;
+      font-weight: 700;
+      letter-spacing: .5px;
+    }
+
+    main {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 40px 24px;
+    }
+
+    /* ── Hero / search ──────────────────────────────────────────── */
+    .hero {
+      text-align: center;
+      margin-bottom: 36px;
+    }
+    .hero h2 {
+      font-size: 2rem;
+      font-weight: 700;
+      letter-spacing: -.5px;
+      line-height: 1.2;
+      margin-bottom: 10px;
+    }
+    .hero h2 span { color: var(--accent); }
+    .hero p {
+      color: var(--muted);
+      font-size: .95rem;
+    }
+
+    .search-box {
+      display: flex;
+      gap: 10px;
+      margin: 28px 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 6px 6px 6px 14px;
+      transition: border-color .2s;
+    }
+    .search-box:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(88,166,255,.12);
+    }
+    .search-box input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text);
+      font-size: 1rem;
+      font-family: var(--font-mono);
+    }
+    .search-box input::placeholder { color: var(--muted); }
+    .search-box button {
+      background: var(--accent);
+      color: #000;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 6px;
+      font-weight: 700;
+      font-size: .9rem;
+      cursor: pointer;
+      transition: background .15s, transform .1s;
+      white-space: nowrap;
+    }
+    .search-box button:hover { background: #79b8ff; }
+    .search-box button:active { transform: scale(.97); }
+    .search-box button:disabled { opacity: .5; cursor: not-allowed; }
+
+    /* ── Examples ──────────────────────────────────────────────── */
+    .examples {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+      margin-bottom: 10px;
+    }
+    .examples span {
+      font-size: .75rem;
+      color: var(--muted);
+      margin-right: 4px;
+    }
+    .example-chip {
+      font-size: .78rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--accent);
+      padding: 4px 12px;
+      border-radius: 20px;
+      cursor: pointer;
+      transition: border-color .15s;
+      font-family: var(--font-mono);
+    }
+    .example-chip:hover { border-color: var(--accent); }
+
+    /* ── Status / error ─────────────────────────────────────────── */
+    .status {
+      display: none;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 18px;
+      border-radius: var(--radius);
+      margin-bottom: 24px;
+      font-size: .9rem;
+    }
+    .status.loading {
+      display: flex;
+      background: rgba(88,166,255,.08);
+      border: 1px solid rgba(88,166,255,.2);
+      color: var(--accent);
+    }
+    .status.error {
+      display: flex;
+      background: rgba(248,81,73,.08);
+      border: 1px solid rgba(248,81,73,.3);
+      color: #f85149;
+    }
+
+    .spinner {
+      width: 18px; height: 18px;
+      border: 2px solid rgba(88,166,255,.2);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+      flex-shrink: 0;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Result card ─────────────────────────────────────────────── */
+    .result { display: none; }
+    .result.visible { display: block; animation: fadeUp .3s ease; }
+    @keyframes fadeUp {
+      from { opacity:0; transform: translateY(12px); }
+      to   { opacity:1; transform: translateY(0); }
+    }
+
+    .repo-header {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 20px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      margin-bottom: 20px;
+    }
+    .repo-header img {
+      width: 48px; height: 48px;
+      border-radius: 50%;
+      border: 2px solid var(--border);
+    }
+    .repo-header .info h3 {
+      font-size: 1.1rem;
+      font-weight: 700;
+    }
+    .repo-header .info h3 a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .repo-header .info h3 a:hover { text-decoration: underline; }
+    .repo-header .info p {
+      color: var(--muted);
+      font-size: .88rem;
+      margin-top: 3px;
+    }
+    .repo-meta {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+    .meta-pill {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: .8rem;
+      color: var(--muted);
+    }
+    .meta-pill svg { width:14px; height:14px; fill: var(--muted); }
+    .meta-pill.lang { color: var(--accent2); }
+    .meta-pill.lang svg { fill: var(--accent2); }
+
+    /* ── Markdown report ─────────────────────────────────────────── */
+    .report-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px 32px;
+    }
+
+    .report-card h2 {
+      font-size: 1.4rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+      margin-bottom: 20px;
+      color: var(--text);
+    }
+    .report-card h3 {
+      font-size: 1.05rem;
+      margin: 22px 0 8px;
+      color: var(--accent);
+    }
+    .report-card p { color: var(--text); margin-bottom: 10px; font-size: .93rem; }
+    .report-card ul, .report-card ol {
+      padding-left: 1.4em;
+      margin-bottom: 12px;
+    }
+    .report-card li { margin-bottom: 5px; font-size: .93rem; }
+    .report-card code {
+      background: rgba(110,118,129,.15);
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: .85em;
+    }
+    .report-card pre {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 16px;
+      overflow-x: auto;
+      margin-bottom: 14px;
+    }
+    .report-card pre code {
+      background: none;
+      padding: 0;
+      font-size: .85rem;
+    }
+    .report-card table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 14px;
+      font-size: .88rem;
+    }
+    .report-card th, .report-card td {
+      border: 1px solid var(--border);
+      padding: 8px 12px;
+      text-align: left;
+    }
+    .report-card th {
+      background: rgba(110,118,129,.1);
+      font-weight: 600;
+      color: var(--muted);
+      font-size: .8rem;
+      text-transform: uppercase;
+      letter-spacing: .5px;
+    }
+    .report-card tr:hover td { background: rgba(255,255,255,.02); }
+    .report-card blockquote {
+      border-left: 3px solid var(--accent);
+      padding-left: 14px;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    /* ── Copy button ────────────────────────────────────────────── */
+    .toolbar {
+      display: flex;
+      justify-content: flex-end;
+      margin-bottom: 12px;
+    }
+    .copy-btn {
+      font-size: .8rem;
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 5px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: border-color .15s, color .15s;
+    }
+    .copy-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* ── Footer ─────────────────────────────────────────────────── */
+    footer {
+      text-align: center;
+      padding: 40px 24px 24px;
+      color: var(--muted);
+      font-size: .8rem;
+    }
+    footer a { color: var(--muted); }
+  </style>
+</head>
+<body>
+
+<!-- ── Header ───────────────────────────────────────────────────── -->
+<header>
+  <!-- GitHub Octocat SVG icon -->
+  <svg class="logo" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+    <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38
+    0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15
+    -.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51
+    -1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12
+    0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82
+    2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65
+    3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013
+    8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
+  </svg>
+  <h1>GitHub Repository Analysis Agent</h1>
+  <span class="badge">AI POWERED</span>
+</header>
+
+<!-- ── Main ─────────────────────────────────────────────────────── -->
+<main>
+
+  <!-- Hero -->
+  <div class="hero">
+    <h2>Analyze any <span>GitHub repo</span><br>in seconds</h2>
+    <p>Paste a public repository URL. The agent fetches data from the GitHub API<br>
+    and generates a professional analysis report using Claude AI.</p>
+  </div>
+
+  <!-- Search -->
+  <div class="search-box">
+    <input type="text" id="urlInput"
+      placeholder="https://github.com/owner/repository"
+      autocomplete="off" autocorrect="off" spellcheck="false"/>
+    <button id="analyzeBtn" onclick="runAnalysis()">
+      ⚡ Analyze
+    </button>
+  </div>
+
+  <!-- Example repos -->
+  <div class="examples">
+    <span>Try:</span>
+    <div class="example-chip" onclick="setExample('https://github.com/fastapi/fastapi')">fastapi/fastapi</div>
+    <div class="example-chip" onclick="setExample('https://github.com/huggingface/transformers')">huggingface/transformers</div>
+    <div class="example-chip" onclick="setExample('https://github.com/langchain-ai/langchain')">langchain-ai/langchain</div>
+    <div class="example-chip" onclick="setExample('https://github.com/microsoft/vscode')">microsoft/vscode</div>
+  </div>
+
+  <!-- Status messages -->
+  <div class="status loading" id="statusLoading">
+    <div class="spinner"></div>
+    <span id="statusText">Fetching repository data…</span>
+  </div>
+  <div class="status error" id="statusError">
+    <span>⚠</span>
+    <span id="errorText">Something went wrong.</span>
+  </div>
+
+  <!-- Result -->
+  <div class="result" id="result">
+
+    <!-- Repo summary card -->
+    <div class="repo-header">
+      <img id="repoAvatar" src="" alt="Owner avatar"/>
+      <div class="info">
+        <h3><a id="repoLink" href="#" target="_blank" rel="noopener" id="repoName">-</a></h3>
+        <p id="repoDescription">-</p>
+        <div class="repo-meta">
+          <div class="meta-pill">
+            <svg viewBox="0 0 16 16"><path d="M8 .25a.75.75 0 01.673.418l1.882 3.815
+            4.21.612a.75.75 0 01.416 1.279l-3.046 2.97.719 4.192a.75.75 0 01-1.088.791L8
+            12.347l-3.766 1.98a.75.75 0 01-1.088-.79l.72-4.194L.818 6.374a.75.75 0
+            01.416-1.28l4.21-.611L7.327.668A.75.75 0 018 .25z"/></svg>
+            <span id="repoStars">0</span> stars
+          </div>
+          <div class="meta-pill">
+            <svg viewBox="0 0 16 16"><path d="M5 3.25a.75.75 0 11-1.5 0 .75.75 0
+            011.5 0zm0 2.122a2.25 2.25 0 10-1.5 0v.878A2.25 2.25 0 005.75 8.5h1.5v2.128a2.251
+            2.251 0 101.5 0V8.5h1.5a2.25 2.25 0 002.25-2.25v-.878a2.25 2.25 0 10-1.5
+            0v.878a.75.75 0 01-.75.75h-4.5A.75.75 0 015 6.25v-.878zm3.75 7.378a.75.75 0
+            11-1.5 0 .75.75 0 011.5 0zm3-8.75a.75.75 0 11-1.5 0 .75.75 0 011.5 0z"/></svg>
+            <span id="repoForks">0</span> forks
+          </div>
+          <div class="meta-pill lang">
+            <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5"/></svg>
+            <span id="repoLang">-</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Report -->
+    <div class="report-card">
+      <div class="toolbar">
+        <button class="copy-btn" onclick="copyReport()">📋 Copy Markdown</button>
+      </div>
+      <div id="reportBody"></div>
+    </div>
+
+  </div>
+
+</main>
+
+<footer>
+  Powered by <a href="https://github.com" target="_blank">GitHub API</a> &
+  <a href="https://anthropic.com" target="_blank">Claude AI</a>
+</footer>
+
+<script>
+  // ── State ────────────────────────────────────────────────────────
+  let rawMarkdown = "";
+
+  // ── Helpers ──────────────────────────────────────────────────────
+  function setExample(url) {
+    document.getElementById("urlInput").value = url;
+    document.getElementById("urlInput").focus();
+  }
+
+  function showStatus(type, text) {
+    document.getElementById("statusLoading").style.display = "none";
+    document.getElementById("statusError").style.display   = "none";
+    if (type === "loading") {
+      document.getElementById("statusText").textContent = text;
+      document.getElementById("statusLoading").style.display = "flex";
+    } else if (type === "error") {
+      document.getElementById("errorText").textContent = text;
+      document.getElementById("statusError").style.display = "flex";
+    }
+  }
+
+  function hideStatus() {
+    document.getElementById("statusLoading").style.display = "none";
+    document.getElementById("statusError").style.display   = "none";
+  }
+
+  function copyReport() {
+    navigator.clipboard.writeText(rawMarkdown).then(() => {
+      const btn = document.querySelector(".copy-btn");
+      btn.textContent = "✅ Copied!";
+      setTimeout(() => btn.textContent = "📋 Copy Markdown", 2000);
+    });
+  }
+
+  // Allow pressing Enter to trigger analysis
+  document.getElementById("urlInput").addEventListener("keydown", e => {
+    if (e.key === "Enter") runAnalysis();
+  });
+
+  // ── Main function ────────────────────────────────────────────────
+  async function runAnalysis() {
+    const url = document.getElementById("urlInput").value.trim();
+    if (!url) {
+      showStatus("error", "Please enter a GitHub repository URL.");
+      return;
+    }
+
+    // Reset UI
+    document.getElementById("result").classList.remove("visible");
+    document.getElementById("analyzeBtn").disabled = true;
+    showStatus("loading", "Fetching repository data from GitHub API…");
+
+    try {
+      // Small delay so user sees the first status message
+      await new Promise(r => setTimeout(r, 300));
+      showStatus("loading", "Sending data to Claude AI for analysis…");
+
+      const resp = await fetch("/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+
+      if (!resp.ok) {
+        const err = await resp.json();
+        throw new Error(err.detail || "Analysis failed.");
+      }
+
+      const data = await resp.json();
+
+      // Populate repo header
+      document.getElementById("repoAvatar").src       = data.avatar_url;
+      document.getElementById("repoLink").href         = data.html_url;
+      document.getElementById("repoLink").textContent  = data.full_name;
+      document.getElementById("repoDescription").textContent = data.description || "No description";
+      document.getElementById("repoStars").textContent  = data.stars.toLocaleString();
+      document.getElementById("repoForks").textContent  = data.forks.toLocaleString();
+      document.getElementById("repoLang").textContent   = data.language;
+
+      // Render markdown report
+      rawMarkdown = data.report;
+      document.getElementById("reportBody").innerHTML = marked.parse(rawMarkdown);
+
+      // Show result
+      hideStatus();
+      document.getElementById("result").classList.add("visible");
+
+      // Scroll to result
+      document.getElementById("result").scrollIntoView({ behavior: "smooth", block: "start" });
+
+    } catch (err) {
+      showStatus("error", err.message);
+    } finally {
+      document.getElementById("analyzeBtn").disabled = false;
+    }
+  }
+</script>
+</body>
+</html>
