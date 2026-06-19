@@ -1,10 +1,10 @@
 """
-agent.py — GitHub data fetcher + Claude analysis engine
+agent.py — GitHub data fetcher + Groq analysis engine
 
 Responsibilities:
 1. Parse any GitHub URL into owner/repo
 2. Fetch repo metadata, file tree, README, languages, contributors, recent commits, open issues
-3. Build a rich context prompt and send to Claude for analysis
+3. Build a rich context prompt and send to Groq (via OpenAI-compatible SDK) for analysis
 4. Return a structured report as a Python dict
 """
 
@@ -12,7 +12,7 @@ import os
 import re
 import base64
 import httpx
-from anthropic import Anthropic
+from openai import OpenAI
 
 # ── GitHub helpers ────────────────────────────────────────────────────────────
 
@@ -139,8 +139,8 @@ async def fetch_repo_data(owner: str, repo: str) -> dict:
 
 def build_analysis_prompt(owner: str, repo: str, data: dict) -> str:
     """
-    Build the full context string that we send to Claude for analysis.
-    We structure it as clearly labeled sections so Claude has everything it needs.
+    Build the full context string that we send to Groq for analysis.
+    We structure it as clearly labeled sections so the LLM has everything it needs.
     """
     meta = data["meta"]
 
@@ -253,7 +253,7 @@ Present key numbers in a clean table (stars, forks, contributors, commits shown,
 async def analyze_repository(url: str) -> dict:
     """
     Full pipeline:
-      URL → parse → fetch GitHub data → build prompt → Claude analysis → return report dict
+      URL → parse → fetch GitHub data → build prompt → Groq analysis → return report dict
     """
     # Step 1: Parse URL
     owner, repo = parse_github_url(url)
@@ -264,14 +264,17 @@ async def analyze_repository(url: str) -> dict:
     # Step 3: Build the analysis prompt
     prompt = build_analysis_prompt(owner, repo, data)
 
-    # Step 4: Send to Claude
-    client = Anthropic()  # reads ANTHROPIC_API_KEY from env automatically
-    message = client.messages.create(
-        model="claude-sonnet-4-6",
+    # Step 4: Send to Groq via OpenAI-compatible SDK
+    client = OpenAI(
+        api_key=os.getenv("GROQ_API_KEY"),
+        base_url="https://api.groq.com/openai/v1",
+    )
+    message = client.chat.completions.create(
+        model="llama-3.3-70b-versatile",   # best free-tier model on Groq
         max_tokens=2048,
         messages=[{"role": "user", "content": prompt}],
     )
-    report_markdown = message.content[0].text
+    report_markdown = message.choices[0].message.content
 
     # Step 5: Package response
     meta = data["meta"]
