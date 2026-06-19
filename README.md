@@ -20,13 +20,13 @@ Built with **FastAPI** + **Claude AI** (Anthropic) + vanilla JS. Runs entirely i
 2. On GitHub, click **Code → Codespaces → Create codespace on main**
 3. Wait for the container to build (it will auto-run `pip install -r requirements.txt`)
 
-### Step 2 — Add your Anthropic API key
+### Step 2 — Add your GROQ API key
 
 In the Codespace, go to **Settings → Codespace Secrets** and add:
 
 | Secret name         | Value                         |
 |---------------------|-------------------------------|
-| `ANTHROPIC_API_KEY` | Your key from console.anthropic.com |
+| `GROQ_API_KEY` | Your key from console.groq.com |
 | `GITHUB_TOKEN`      | *(optional)* A GitHub PAT — increases API rate limit from 60 to 5000 req/hr |
 
 Or create a `.env` file in the project root:
@@ -68,7 +68,7 @@ github-agent/
 
 | File | Role |
 |------|------|
-| `agent.py` | Parses GitHub URLs, fetches 7 types of repo data, builds the Claude prompt, calls the API, returns structured result |
+| `agent.py` | Parses GitHub URLs, fetches 7 types of repo data, calls the API, returns structured result |
 | `main.py` | FastAPI server — one POST `/analyze` route, one GET `/` route that serves the HTML |
 | `static/index.html` | Complete frontend: search box, example chips, repo summary card, markdown-rendered report |
 | `.devcontainer/devcontainer.json` | Tells Codespaces to use Python 3.11, forward port 8000, and install requirements on startup |

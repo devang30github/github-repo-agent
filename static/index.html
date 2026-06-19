@@ -365,7 +365,7 @@
   <div class="hero">
     <h2>Analyze any <span>GitHub repo</span><br>in seconds</h2>
     <p>Paste a public repository URL. The agent fetches data from the GitHub API<br>
-    and generates a professional analysis report using Claude AI.</p>
+    and generates a professional analysis report using AI.</p>
   </div>
 
   <!-- Search -->
@@ -388,11 +388,11 @@
   </div>
 
   <!-- Status messages -->
-  <div class="status loading" id="statusLoading">
+  <div class="status" id="statusLoading">
     <div class="spinner"></div>
     <span id="statusText">Fetching repository data…</span>
   </div>
-  <div class="status error" id="statusError">
+  <div class="status" id="statusError">
     <span>⚠</span>
     <span id="errorText">Something went wrong.</span>
   </div>
@@ -443,8 +443,7 @@
 </main>
 
 <footer>
-  Powered by <a href="https://github.com" target="_blank">GitHub API</a> &
-  <a href="https://anthropic.com" target="_blank">Claude AI</a>
+  <p>© 2026 Repo Analyzer. Built with Groq, GitHub API & FastAPI.</p>
 </footer>
 
 <script>
@@ -458,21 +457,25 @@
   }
 
   function showStatus(type, text) {
-    document.getElementById("statusLoading").style.display = "none";
-    document.getElementById("statusError").style.display   = "none";
-    if (type === "loading") {
-      document.getElementById("statusText").textContent = text;
-      document.getElementById("statusLoading").style.display = "flex";
-    } else if (type === "error") {
-      document.getElementById("errorText").textContent = text;
-      document.getElementById("statusError").style.display = "flex";
-    }
+  hideStatus();
+
+  if (type === "loading") {
+    const el = document.getElementById("statusLoading");
+    el.classList.add("loading");
+    document.getElementById("statusText").textContent = text;
   }
 
-  function hideStatus() {
-    document.getElementById("statusLoading").style.display = "none";
-    document.getElementById("statusError").style.display   = "none";
+  if (type === "error") {
+    const el = document.getElementById("statusError");
+    el.classList.add("error");
+    document.getElementById("errorText").textContent = text;
   }
+}
+
+  function hideStatus() {
+  document.getElementById("statusLoading").classList.remove("loading");
+  document.getElementById("statusError").classList.remove("error");
+}
 
   function copyReport() {
     navigator.clipboard.writeText(rawMarkdown).then(() => {
@@ -503,7 +506,7 @@
     try {
       // Small delay so user sees the first status message
       await new Promise(r => setTimeout(r, 300));
-      showStatus("loading", "Sending data to Claude AI for analysis…");
+      showStatus("loading", "Sending data to AI for analysis…");
 
       const resp = await fetch("/analyze", {
         method: "POST",
@@ -544,6 +547,9 @@
       document.getElementById("analyzeBtn").disabled = false;
     }
   }
+  window.onload = () => {
+    hideStatus();
+};
 </script>
 </body>
 </html>
